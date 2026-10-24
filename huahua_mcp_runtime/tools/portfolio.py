@@ -193,7 +193,7 @@ async def get_tags() -> dict:
 async def get_records(include_transactions: bool = False) -> dict:
     """
     获取用户持仓记录，并自动计算今日收益、持有收益、累计收益、市值、持有收益率等字段。
-    需要 Agent Token 且账号需开通会员才能使用云端实时同步数据。
+    需要 Agent Token 同时包含 portfolio:read 和 market:read，且账号需开通会员。
 
     数据来自 PowerSync v3 云端实时同步主数据（portfolioUpdatedAt）。若刚在 App 中刷新了净值或新增了交易，
     请先确认 App 实时同步已完成后再查询，以获取最新数据。
@@ -214,16 +214,20 @@ async def get_records(include_transactions: bool = False) -> dict:
     - holdings[].valuationNavDate/valuationSource: 官方市值采用的净值日期和来源；
       estimatedMarketValue 是独立盘中估算，不进入 marketValue
     - strategyPreferences.maxDrawdownLimitPct: 用户设置的组合回撤阈值百分数；0 表示未启用
-    - summary.estimateCompleteness: 当前估值帧可用性。complete=false 表示至少一只持仓
-      没有可用于当日收益的估值帧；timeoutCount>0 或 staleCount>0 时不得把 0 元
-      当成真实零涨跌，过期 last-good 只供审计。
+    - summary.estimateCompleteness: 当前报价数值可用性，不能替代收益完整度。
+      缺当前净值或涨幅时 displayedDayAttributable=false，必须再检查
+      displayedDayCompleteness；timeoutCount>0 时不得把 0 元当成真实零涨跌。
+      后端明确给出的同日同源 last-good 可以保留收益，但仍标记 stale/partial 并保留
+      原观察时间；未验证的过期帧只供审计，不把保留帧称为实时行情。
     - summary.returnAttributionDate 是后端交易日历对应的展示 G 日，只汇总同日收益。
       同时检查 displayedDayCompleteness；日历缺失、跨日数据或 openingWait 时不是完整零收益。
     - holdings/watchlist 的 estimateDisplayDate 是估算展示日，targetNavDate 与
       latestOfficialNavDate 是净值 D 日；returnAttributionDate 才是收益归属 G 日。
       G 日不可靠时为 null，不能回退成 D 日。
     - holdings/watchlist[].estimateAudit: provider/engine/proxyCoverage、fxDegraded、
-      partial、evidenceComplete 和 fallback 等审计字段；coverage 仅在后端审计传输
+      partial、evidenceComplete 和 fallback 等审计字段；后端提供 iopvReference 时保留
+      目标 ETF、原观察/采集时点及官方前净值日期，不把同日参考当成当前实时行情。
+      coverage 仅在后端审计传输
       实际提供时存在。普通回答不主动展开这些技术状态，用户明确要求诊断时才使用。
 
     Args:

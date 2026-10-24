@@ -90,7 +90,9 @@ _REMOTE_TOOL_DESCRIPTIONS = {
         "综合投资分析改用 get_quant_strategy_context(view='compact')。"
     ),
     "get_records": (
-        "按需查询逐只持仓和观察列表，默认不返回交易明细。必须检查 freshness/complete；"
+        "按需查询逐只持仓和观察列表，默认不返回交易明细。estimateCompleteness 只表示报价数值可用，"
+        "收益必须检查 summary.displayedDayCompleteness，缺净值或涨幅的 0 元不是完整零收益。"
+        "已验证同日 last-good 可保留收益，仍保留 stale/partial 和原观察时间；"
         "收益归属日只认 returnAttributionDate，缺失时不得回退到净值 D 日。"
         "综合投资分析优先使用 get_quant_strategy_context(view='compact')，避免再串行查询行情和量化工具。"
     ),
@@ -128,11 +130,13 @@ _REMOTE_TOOL_DESCRIPTIONS = {
         "若 fundOfficialNavFreshness.retryAfterMs 存在，按该间隔有界重取，最多 3 次。"
     ),
     "get_index_metrics": (
-        "查询指数服务端量化指标。必须检查 historyFreshness、historyFreshnessBasis 与排名覆盖；"
+        "查询指数服务端量化指标，含已确认日收盘价的 MA5/MA10/MA20/MA60。"
+        "必须检查 historyFreshness、historyFreshnessBasis 与排名覆盖；"
         "新鲜度不可证明或历史过期时不得把指标描述为当前结论。"
     ),
     "get_sector_metrics": (
-        "查询行业/主题 ETF 代理量化指标。必须检查报价与历史新鲜度及 historyFreshnessBasis；"
+        "查询行业/主题 ETF 代理量化指标，含已确认日收盘价的 MA5/MA10/MA20/MA60。"
+        "必须检查报价与历史新鲜度及 historyFreshnessBasis；"
         "ETF 只代表板块代理，不代表底层指数或成分股完整覆盖。"
     ),
 }

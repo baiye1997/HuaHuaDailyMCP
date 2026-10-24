@@ -3,7 +3,7 @@
 import math
 import re
 from datetime import date, datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -140,12 +140,10 @@ def js_round(value: float, digits: int) -> float:
     """Match the frontend decimal half-up metric rounding."""
     if not math.isfinite(value):
         return 0.0
-    try:
-        sign = -1 if value < 0 else 1
-        shifted = float(abs(Decimal(repr(value))) * Decimal(10**digits))
-        return sign * (math.floor(shifted + 0.5) / (10**digits))
-    except Exception:
-        return round(value, digits)
+    decimal = Decimal(repr(value))
+    with localcontext() as context:
+        context.prec = max(28, decimal.adjusted() + digits + 1)
+        return float(decimal.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
 
 
 def r2(value: float) -> float:
@@ -160,12 +158,12 @@ def r6(value: float) -> float:
     return js_round(value, 6)
 
 
-def ratio_pct(numerator: float, denominator: float) -> Optional[float]:
+def ratio_pct(numerator: float, denominator: float, *, digits: int = 2) -> Optional[float]:
     if not math.isfinite(numerator) or not math.isfinite(denominator) or denominator <= 0:
         return None
     try:
         value = (Decimal(repr(numerator)) * Decimal("100") / Decimal(repr(denominator))).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
+            Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP
         )
         return float(value)
     except Exception:
@@ -286,12 +284,17 @@ def calc_change_profit(shares: float, base_nav: float, change_percent, current_n
     nav = to_float(current_nav, float("nan"))
     if math.isfinite(nav) and nav > 0:
         difference = nav - base_nav
-        difference_growth_rate = difference * 100 / base_nav
-        if not math.isfinite(percent) or abs(difference_growth_rate - percent) <= NAV_CHANGE_MISMATCH_TOLERANCE_PERCENT:
+        difference_growth_rate = ratio_pct(difference, base_nav, digits=6)
+        if not math.isfinite(percent) or not _beyond_nav_change_tolerance(difference_growth_rate, percent):
             return r2(shares * difference)
-    if not math.isfinite(percent):
-        return 0.0
-    return r2(shares * base_nav * percent / 100)
+        return r2(shares * base_nav * percent / 100)
+    # A reported rate remains useful quote data, but cannot create an amount
+    # when the observed frame has no NAV (same contract as the App).
+    return 0.0
+
+
+def _beyond_nav_change_tolerance(actual: Optional[float], expected: float) -> bool:
+    return actual is not None and abs(r6(actual - expected)) > NAV_CHANGE_MISMATCH_TOLERANCE_PERCENT
 
 
 def uses_official_change_fallback(base_nav: float, change_percent, current_nav) -> bool:
@@ -303,7 +306,7 @@ def uses_official_change_fallback(base_nav: float, change_percent, current_nav) 
     nav = to_float(current_nav, float("nan"))
     if not math.isfinite(percent) or not math.isfinite(nav) or nav <= 0:
         return False
-    return abs((nav - base_nav) * 100 / base_nav - percent) > NAV_CHANGE_MISMATCH_TOLERANCE_PERCENT
+    return _beyond_nav_change_tolerance(ratio_pct(nav - base_nav, base_nav, digits=6), percent)
 
 
 def transaction_amount_on_date(transactions: list[dict], transaction_type: str, target_date: str) -> float:
@@ -436,7 +439,13 @@ def calc_fund_stats(fund: dict, estimate: Optional[dict] = None) -> dict:
         or estimate_freshness == "stale"
     )
     estimate_available = has_current_estimate and estimate_frame_available(estimate)
-    displayed_day_attributable = estimate_available and (
+    # A quote may contain only a NAV or a rate. The App only admits a full
+    # NAV/change/base tuple into its current profit frame.
+    profit_frame_available = (
+        estimate_available and current_estimated_nav > 0
+        and parse_percent(current_change_percent) is not None
+    )
+    displayed_day_attributable = profit_frame_available and (
         source != "official_published" or bool(official_attribution_date)
     )
     estimated_nav = current_estimated_nav

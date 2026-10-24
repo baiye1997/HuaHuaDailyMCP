@@ -123,7 +123,7 @@ async def get_sector_metrics() -> dict:
     """
     获取全部已配置行业/主题 ETF 代理的服务端量化指标。
 
-    返回实时价、MA20/MA60、20/60/120/250 交易日收益、均线偏离、
+    返回实时价、按已确认日收盘价计算的 MA5/MA10/MA20/MA60、20/60/120/250 交易日收益、均线偏离、
     趋势、回撤、波动率和 20 日强弱排名，并分别给出报价与历史日线
     新鲜度和 historyFreshnessBasis。优先基于场内收盘价；基金净值降级
     会明确标记且不得进入
@@ -138,7 +138,7 @@ async def get_index_metrics(codes: Optional[list[str]] = None) -> dict:
     """
     获取全部或指定指数的服务端量化指标，不依赖用户持仓。
 
-    返回实时价、MA20/MA60、20/60/120/250 交易日收益、趋势、回撤、
+    返回实时价、按已确认日收盘价计算的 MA5/MA10/MA20/MA60、20/60/120/250 交易日收益、趋势、回撤、
     波动率、跨市场分组及强弱排名。`historyFreshness` 和
     `historyExpectedAsOf` 按所属市场时区、收盘时刻和交易日历，
     说明服务器当前时刻已完成的最新收盘日；`historyLagCalendarDays`
@@ -349,7 +349,10 @@ async def get_instrument_history(code: str, period: str = "1m") -> dict:
     """
     获取单个指数/ETF 的日线历史数据。服务端严格校验最近已收盘交易日；
     stale/unknown 时本工具报错，不向 Agent 返回旧日线。
-    适合分析中长期走势。
+    适合分析中长期走势。movingAverages 返回已确认日收盘价的 MA5/MA10/MA20/MA60，
+    以及 asOf、validPoints、complete、source 和 methodologyVersion；不以实时价重算。
+    均线取样独立于 period；1m 日线不足 60 点时，后端使用扩展日线计算 MA60。
+    必须检查均线自身的 asOf/complete，不能用图表 cacheMeta 代替均线的日期证据。
 
     Args:
         code: 目录中的标准代码，如 "000300"、"399006" 或 "KS11"

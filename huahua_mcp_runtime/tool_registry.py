@@ -204,6 +204,8 @@ _SCOPE_BY_DOMAIN = {
 }
 _SCOPE_OVERRIDES = {
     "get_app_version": "agent_token:any (backend endpoint public)",
+    "get_records": "portfolio:read market:read",
+    "get_summary": "portfolio:read market:read",
     "authorize_community": "community:write",
     "revoke_community_authorization": "community:write",
     "follow_community_user": "community:write",

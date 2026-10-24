@@ -219,6 +219,11 @@ def estimate_audit_payload(estimate: dict, requested_mode: str) -> dict:
         "partial": evidence.get("partial") is True,
         "evidenceComplete": evidence.get("evidenceComplete") is True,
         "fallback": fallback,
+        **(
+            {"iopvReference": dict(decision["iopvReference"])}
+            if isinstance(decision.get("iopvReference"), dict)
+            else {}
+        ),
         "usedProvider": selection.get("usedProvider"),
         "fellBackToHuahua": selection.get("fellBackToHuahua") is True,
         "policyRevision": decision.get("policyRevision")

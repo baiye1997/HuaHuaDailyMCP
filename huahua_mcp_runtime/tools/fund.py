@@ -170,14 +170,19 @@ async def get_item_estimate(
     ]
     stale_codes = [
         code
-        for code in unavailable_codes
-        if normalized_map[code].get("stale") is True
-        or normalized_map[code].get("estimateStale") is True
-        or str(
-            normalized_map[code].get("freshness")
-            or normalized_map[code].get("estimateFreshness")
-            or ""
-        ).strip().lower() == "stale"
+        for code in validated_codes
+        if code in normalized_map and (
+            code in unavailable_codes
+            or str(normalized_map[code].get("source") or "").strip().lower() != "official_published"
+        ) and (
+            normalized_map[code].get("stale") is True
+            or normalized_map[code].get("estimateStale") is True
+            or str(
+                normalized_map[code].get("freshness")
+                or normalized_map[code].get("estimateFreshness")
+                or ""
+            ).strip().lower() == "stale"
+        )
     ]
     decision_unavailable_codes = [
         code

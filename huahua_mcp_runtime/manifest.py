@@ -54,6 +54,26 @@ def build_tool_manifest(
     remote = os.environ.get("HUAHUA_MCP_REMOTE", "").strip().lower() in {
         "1", "true", "yes", "on",
     }
+    tool_scopes = tool_scopes_for_profile(active_profile)
+    tool_metadata = {
+        spec.name: {
+            "domain": spec.domain,
+            "profile": spec.profile,
+            "payloadClass": spec.payload_class,
+            "deprecated": spec.deprecated,
+        }
+        for spec in active_tool_specs(active_profile)
+    }
+    if remote:
+        # The hosted wrapper uses request Bearer tokens and adds a read-only
+        # skill helper; it never registers the process-wide token setter.
+        tool_scopes.pop("set_token", None)
+        tool_metadata.pop("set_token", None)
+        tool_scopes["get_skill_context"] = "local"
+        tool_metadata["get_skill_context"] = {
+            "domain": "local", "profile": CORE_PROFILE,
+            "payloadClass": "small_json", "deprecated": False,
+        }
     return {
         "name": "huahua-daily",
         "transport": "streamable-http" if remote else "stdio",
@@ -83,16 +103,8 @@ def build_tool_manifest(
             "status": "not_checked",
             "compatible": None,
         },
-        "toolScopes": tool_scopes_for_profile(active_profile),
-        "toolMetadata": {
-            spec.name: {
-                "domain": spec.domain,
-                "profile": spec.profile,
-                "payloadClass": spec.payload_class,
-                "deprecated": spec.deprecated,
-            }
-            for spec in active_tool_specs(active_profile)
-        },
+        "toolScopes": tool_scopes,
+        "toolMetadata": tool_metadata,
         "capabilities": capabilities_for_profile(active_profile),
         "safety": _filter_safety_for_profile({
             "direct_trading": False,
@@ -112,7 +124,7 @@ def build_tool_manifest(
             "cloud_sync_read": "get_records/get_summary/get_raw_sync_data 读取云端实时同步主数据；固定使用结构化组合接口，不读取云端历史备份快照。",
             "portfolio_freshness": "组合新鲜度只看 portfolioUpdatedAt（原始接口为 meta.portfolio_updated_at）；data.timestamp 是客户端谱系/迁移元数据，不得作为同步时间。",
             "valuation_basis": "marketValue 使用不晚于北京时间今日的最新官方净值锚点：优先比较行情帧 dwjz/last_nav_date 与组合快照 lastNav/lastNavDate；estimatedNav 只进入 estimatedMarketValue，不进入官方市值。",
-            "estimate_timeout_handling": "timeout、stale last-good 或 estimateDecision=unavailable 的帧不参与当日收益；检查 summary.estimateCompleteness，不能把不可用帧的 0 元当成真实零涨跌。",
+            "estimate_timeout_handling": "timeout、未验证的 stale 或 estimateDecision=unavailable 不参与当日收益；仅接受后端明确给出的同日同源 last-good 帧，并保留 stale/partial 和原观察时间，不把保留帧称为实时行情。summary.estimateCompleteness 只表示报价数值可用；收益还须检查 summary.displayedDayCompleteness，缺当前净值或涨幅时，不能把 0 元当成完整的真实零涨跌。",
             "cloud_sync_write": False,
             "cloud_history_snapshot_write": False,
             "empty_portfolio_restore": "已确认的空组合主数据会被识别为合法可恢复状态，但 MCP 不提供恢复或覆盖写入工具。",

@@ -5,6 +5,7 @@ import math
 import re
 
 from .binding import bind_runtime
+from ..portfolio_math import r6
 
 _RUNTIME_DEPENDENCIES = ("_get", "_post", "_put", "_require_token", "_validate_amount", "_validate_date", "_validate_fund_code")
 
@@ -113,7 +114,7 @@ async def request_transaction(
                 or float(shares) <= 0
             ):
                 raise ValueError("按份额卖出时 shares 必须是大于 0 的数字")
-            validated_shares = round(float(shares), 6)
+            validated_shares = r6(float(shares))
             if validated_shares <= 0:
                 raise ValueError("卖出份额精确到 6 位小数后必须至少为 0.000001")
             if validated_shares > 1_000_000_000:

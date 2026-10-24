@@ -171,6 +171,16 @@ CLI 只负责文件、完整导出和诊断；普通持仓、基金、市场、�
 
 `get_tool_manifest()` 返回当前 profile、可用能力清单和覆盖全部活跃工具的 `toolScopes`，Agent 可在调用前区分本地工具、公开接口及精细 Agent Token 权限。
 
+### 版本 4.1.16 变更
+
+- 对齐 App 的同日 last-good 保留帧校验，保留 stale/partial 和原观察时间；普通过期帧仍不可用。
+- 对齐缺估算净值时的收益金额、0.05 个百分点容差的六位精度边界，以及卖出请求的份额四舍五入。
+- 修正 `get_records` / `get_summary` 的组合与行情双 scope 声明，补全市场 MA5/MA10/MA20/MA60 和日线 `movingAverages` 说明。
+- 增加全部注册工具的后端路由、参数、请求体及 scope 契约检查，以及前端/MCP 共用的收益样例。
+- 舍入使用十进制 HALF_UP，覆盖半数相邻浮点值；持仓审计保留后端新增的同日 IOPV 参考来源及原观察/采集时点。
+- 缺当前净值或涨幅时保留报价数据，但收益归属与汇总完整度明确为 false，不把 0 元解释成完整零收益。
+- 远程精简说明同步 MA 与收益完整度规则；远程能力清单移除 `set_token`、纳入实际注册的只读 `get_skill_context`。
+
 ### 版本 4.1.15 变更
 
 - 修复新行情净值与旧组合快照的收益日期混配，确认天数未知或缺少可信来源时保持未归属。
@@ -471,9 +481,9 @@ clawhub install huahua-daily
 - 轻确认后调用 request_import_review，把整批结果发送到 App 现有导入确认页。
 - 不要直接写云同步，不要声称导入已完成；用户必须在 App 批量确认后才会写入。
 - 数据来自云端实时同步主数据，MCP 固定读取结构化组合接口，不读取旧同步大包或云端历史备份快照。若用户刚在 App 操作，提醒其确认实时同步已完成再查询。
-- `get_records` 的市值/持有收益只按 App 云端主数据中的官方 `lastNav` 计算；盘中估算只用于今日收益，不用于持仓市值。
+- `get_records` 的市值/持有收益使用组合快照与行情帧中更新的官方净值锚点，并返回采用的日期和来源；盘中估算不进入官方市值。
 - QDII/T+N 最新官方净值缺少可靠 G 日时，`todayProfit` 和归属日分母不会提前计入；检查 `summary.displayedDayCompleteness.complete` 与 `pendingAttributionCount`，不得把残缺组合描述成完整当日收益。
-- `summary.estimateCompleteness.complete=false`、`timeoutCount>0` 或 `staleCount>0` 表示至少一只持仓缺少可用估值帧；`complete=true` 也只代表有可用数值。`evidenceComplete`、`partialCodes`、汇率与代理证据用于防止 Agent 虚构“完整覆盖”，但普通回答不要主动逐只传播这些技术状态；只有用户明确询问诊断、证据或估算口径时才展开。0 元不能表述为真实零涨跌；过期 last-good 仅供审计，不参与今日收益。
+- `summary.estimateCompleteness.complete=false` 或 `timeoutCount>0` 表示至少一只持仓缺少可用报价数值；`complete=true` 不能替代收益完整度，必须另查 `summary.displayedDayCompleteness`，缺当前净值或涨幅时不能把汇总 0 元表述为完整的真实零收益。`staleCount>0` 表示含旧观察帧：后端明确给出的已验证同日同源 last-good 可保留收益，并保留 stale/partial 与原观察时间；普通过期帧仅供审计，不参与今日收益。`evidenceComplete`、`partialCodes`、汇率与代理证据用于防止 Agent 虚构“完整覆盖”，普通回答只说明必要的时间和不确定性，用户明确询问诊断、证据或估算口径时才展开技术状态。
 - `huahua` 是稳定的花花托管策略身份，不承诺固定内部实现。`get_records` 的 holdings/watchlist `estimateAudit` 保留实际 provider、engine、proxyCoverage、fxDegraded、partial、evidenceComplete、fallback 等审计字段；`coverage` 仅在后端审计传输实际提供时存在，普通公开估值接口会隐藏内部覆盖率。日常回答只说明稳定的估值类型、来源、时间、涨幅与净值；只有用户明确要求审计时才解释代理范围，且不能把代理估算描述成持仓股票完整覆盖。
 - 查询 QDII 夜盘估值时，先调用 get_night_watchlist 获取 App 实际生效列表（可能来自默认池），再调用 get_night_estimate。
 - 查询资金流向时调用 get_fund_flow（需 PRO 会员）。
@@ -541,8 +551,8 @@ clawhub install huahua-daily
 - `get_status()`
 - `get_overview()`
 - `get_sector_wind()`：板块风向，返回领涨/领跌板块和数据时间。
-- `get_index_metrics(codes=None)`：不依赖持仓，返回全部或指定指数的服务端 MA、收益、趋势、回撤、波动和强弱排名；例如 `codes=["KS11"]` 直接取得韩国指数 MA20。`historyExpectedAsOf` 与 `historyFreshness` 按所属市场时区、收盘时刻和交易日历判定日线是否到位，`historyFreshnessBasis` 会显式标记交易日历或市场配置不可用的降级，`historyLagCalendarDays` 仅作跨度展示。
-- `get_sector_metrics()`：全部行业/主题 ETF 代理的服务端 MA、收益、回撤、波动和强弱排名；同样返回独立历史新鲜度，Agent 不再自行计算。
+- `get_index_metrics(codes=None)`：不依赖持仓，返回全部或指定指数的服务端 MA5/MA10/MA20/MA60、收益、趋势、回撤、波动和强弱排名；例如 `codes=["KS11"]` 直接取得韩国指数均线。`historyExpectedAsOf` 与 `historyFreshness` 按所属市场时区、收盘时刻和交易日历判定日线是否到位，`historyFreshnessBasis` 会显式标记交易日历或市场配置不可用的降级，`historyLagCalendarDays` 仅作跨度展示。
+- `get_sector_metrics()`：全部行业/主题 ETF 代理的服务端 MA5/MA10/MA20/MA60、收益、回撤、波动和强弱排名；同样返回独立历史新鲜度，Agent 不再自行计算。
 - `get_yesterday_rank()`：上一交易日基金涨跌榜。
 - `get_fund_flow()`：资金流向数据（需 PRO 会员）；`sectorFlow` 非空时同时提供 industry 与 concept，分类由 last-good 补齐时返回 `categoryFreshness`、`categoryPolledAt`。
 - `get_benchmark_history(code="sh000300")`
@@ -556,7 +566,7 @@ clawhub install huahua-daily
 - `get_instrument_catalog()`：指数/ETF 目录。
 - `get_instrument_quotes(codes)`：严格按目录标准代码返回指数/ETF最近物化行情快照，不补默认标的；最多20个。`updatedAt/quoteDate` 是源行情时点，`polledAt` 是缓存采集时点；必须检查 `cacheMeta.freshness/missingCodes/staleCodes/repairingCodes`，repairing 表示后台正在补帧而非本次请求直抓 Yahoo。
 - `get_instrument_timeline(code, range="1d")`：使用目录标准代码读取指数/ETF分时走势，例如 `000300`、`399006`、`KS11`；检查 `latestQuote.freshness`。
-- `get_instrument_history(code, period="1m")`：使用目录标准代码读取指数/ETF 日线历史；周期仅支持 `1m/3m/6m/1y`。MCP 使用严格 freshness 模式，stale/unknown 时直接报错，不向 Agent 返回旧日线。
+- `get_instrument_history(code, period="1m")`：使用目录标准代码读取指数/ETF 日线历史；周期仅支持 `1m/3m/6m/1y`。MCP 使用严格 freshness 模式，stale/unknown 时直接报错，不向 Agent 返回旧日线。`movingAverages` 返回 MA5/MA10/MA20/MA60 及独立的 asOf/validPoints/complete/source/methodologyVersion；均线取样不受图表 period 截断，须检查其自身日期和完整度。
 
 交易请求：
 
