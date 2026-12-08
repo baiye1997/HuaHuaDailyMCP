@@ -52,6 +52,7 @@ _CORE_TOOL_NAMES = frozenset({
     "get_batch_fund_profiles",
     "get_batch_fund_quant_metrics",
     "get_batch_fund_period_ranks",
+    "get_batch_fund_timeline",
     # market
     "get_status",
     "get_overview",
@@ -90,6 +91,7 @@ _TOOL_ORDER = (
     "get_item_history",
     "get_item_dividends",
     "get_fund_timeline",
+    "get_batch_fund_timeline",
     "get_fund_fees",
     "get_batch_fund_fees",
     "get_fund_period_rank",

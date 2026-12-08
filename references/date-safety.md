@@ -26,5 +26,7 @@
 
 - 缺失、stale、timeout、partial 或 unavailable 必须作为不确定性披露。
 - 最新 QDII 官方净值缺少可靠 G 日时保持未归属。
+- 夜盘 `maintenance` 阶段（美股清算暂停）和 `closed` 阶段返回的是最近收盘快照；其 `actual_session_date` 是海外交易日，不是基金 D 日或 G 日。债券类 QDII 夜盘 pending 时不得补 0 或改用权益代理。
+- 后端 503 且错误码为 `calendar_unavailable` 表示交易日历暂不可用：不得按自然日推算交易日，应如实说明并稍后重试。
 - 组合完整度不能因为其他基金已公布就被视为完整。
 - 不把空值、错误回退或超时默认值描述成真实零收益。

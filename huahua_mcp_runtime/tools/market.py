@@ -191,8 +191,12 @@ async def get_holder_ranking() -> dict:
 
 async def get_night_estimate(codes: list[str], force: bool = False, view: str = "forecast") -> dict:
     """
-    获取 QDII 基金最近已物化的五阶段夜盘估值帧：overnight、premarket、
-    regular、after_hours 和 closed。
+    获取 QDII 基金最近已物化的六阶段夜盘估值帧：overnight、premarket、
+    regular、after_hours、maintenance 和 closed。
+    maintenance 是美股 23/5 每日清算暂停（美东 20:00-21:00），帧内容是最近收盘快照，
+    不是周末或假日休市；us_segment 是美股时段原始分段，对外阶段以 phase 为准。
+    债券/固收/货币类 QDII 无可匹配的权益期货代理时保持 pending，不套用纳指等权益代理，
+    不得把 pending 解释为 0% 涨跌。
     返回每只基金的盘后涨跌幅、持仓穿透明细、汇率变动等数据。
     closed 是固定的最近交易时段收盘快照，其余阶段按各自 phase scope 解释；
     不得把 closed 的历史快照冒充当前实时行情。需要会员权限。

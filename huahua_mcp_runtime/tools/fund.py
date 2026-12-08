@@ -259,6 +259,9 @@ async def get_daily_rank() -> dict:
     """
     获取已形成今日估值或官方净值快照的活跃基金涨跌榜。
     返回当前活跃快照池中的涨幅、跌幅和板块概览，不代表全市场全量基金。
+    估算行按 A 股时段做新鲜度过滤：最多保留约 30 个交易分钟内的估算
+    （午休不计时，收盘后只保留 14:30 之后的尾盘估算），官方净值行只认当日；
+    过期估算不会出现在榜单中，因此榜单条目数可能少于活跃基金数。
     """
     _require_token()
     return await _get("/api/fund/today-rank")
@@ -311,6 +314,69 @@ async def get_fund_timeline(code: str, source_mode: str = "source_a") -> list:
         params={"sourceMode": validated_source_mode},
     )
     return data if isinstance(data, list) else []
+
+
+_TIMELINE_BATCH_MAX_CODES = 200
+
+
+async def get_batch_fund_timeline(codes: list[str], source_mode: str = "source_a") -> dict:
+    """
+    批量获取多只基金当前交易展示日的分时估值走势，一次请求最多 200 只（去重后）。
+    需要观察多只基金曲线时优先使用本工具，不要逐只调用 get_fund_timeline，
+    以免耗尽 Agent Token 每分钟请求配额。超过上限会直接报错，不会静默截断。
+    只读服务端已缓存的分时点，不触发上游抓取；displayDate 是展示交易日，
+    不是净值 D 日或收益 G 日。emptyCodes 列出暂无分时点的基金（非交易日、盘前或
+    尚未产生估值）。曲线仅用于观察，当前量化结论仍需 get_item_estimate 并检查 freshness。
+
+    Args:
+        codes: 6 位基金代码列表，重复代码只保留一次。
+        source_mode: 行情源模式：source_a/source_b/huahua，作用于全部代码。
+    """
+    _require_token()
+    validated_source_mode = _validate_public_data_source_mode(
+        source_mode,
+        "source_mode",
+    )
+    validated_codes = []
+    seen = set()
+    for code in codes:
+        normalized = _validate_fund_code(code)
+        if normalized not in seen:
+            validated_codes.append(normalized)
+            seen.add(normalized)
+    if len(validated_codes) > _TIMELINE_BATCH_MAX_CODES:
+        raise ValueError(f"codes 去重后最多支持 {_TIMELINE_BATCH_MAX_CODES} 只基金")
+    if not validated_codes:
+        return {
+            "displayDate": None,
+            "data": {},
+            "requestedCodes": [],
+            "emptyCodes": [],
+            "limit": _TIMELINE_BATCH_MAX_CODES,
+        }
+    payload = await _post(
+        "/api/fund/today-timeline/batch",
+        {
+            "items": [
+                {"code": code, "sourceMode": validated_source_mode}
+                for code in validated_codes
+            ],
+        },
+    )
+    payload = payload if isinstance(payload, dict) else {}
+    raw_data = payload.get("data")
+    raw_data = raw_data if isinstance(raw_data, dict) else {}
+    data = {
+        code: raw_data.get(code) if isinstance(raw_data.get(code), list) else []
+        for code in validated_codes
+    }
+    return {
+        "displayDate": payload.get("display_date"),
+        "data": data,
+        "requestedCodes": validated_codes,
+        "emptyCodes": [code for code in validated_codes if not data[code]],
+        "limit": _TIMELINE_BATCH_MAX_CODES,
+    }
 
 
 async def get_fund_fees(code: str) -> dict:
@@ -447,7 +513,8 @@ async def get_fund_quant_metrics(
 ) -> dict:
     """
     按语义视图获取单只基金由后端统一计算的量化数据。
-    technical=技术卡、估值位置与历史统计；momentum=短中期收益/均线偏离/连跌；
+    technical=技术卡、估值位置与历史统计；momentum=短中期收益、ma5/ma10/ma20/ma60
+    均线及偏离、连跌（均线只用已确认官方净值日）；
     risk=中长期收益/回撤/波动；full=完整数据。必须按问题选择视图。
     默认使用最新官方净值；如已通过 get_item_estimate 取得盘中估算值，可传
     technical_value 和 value_basis="live_estimate"，避免 Agent 拉取净值历史重复计算。
@@ -460,6 +527,9 @@ async def get_fund_quant_metrics(
     当前返回的是短暂保留的最近估算帧；
     其他基金的 navPositionPercentilePct 使用近 250 个官方净值点作为分布，传入
     live_estimate 时以实时估算净值计算今日位置。必须检查 valueBasis 与数据日期。
+    货币基金不适用技术估值：current.status=insufficient_history 且
+    fallbackReason=money_market_not_applicable 是终态，不会因重试而完成，不要按
+    retryAfterMs 轮询。
     本工具只提供数据与统计，不输出买卖方向或建议金额。
 
     Args:

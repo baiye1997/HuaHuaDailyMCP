@@ -1,6 +1,7 @@
 """Authenticated Streamable HTTP wrapper for hosted HuahuaDaily MCP."""
 
 import asyncio
+import enum
 import hashlib
 import os
 import re
@@ -16,6 +17,7 @@ from huahua_mcp_runtime.client import (
     bind_request_token,
     get_client,
     reset_request_token,
+    set_token_rejected_hook,
 )
 from huahua_mcp_runtime.tool_registry import TOOL_SPEC_BY_NAME
 from server import mcp
@@ -30,12 +32,21 @@ _SKILL_TOPICS = {
         for path in sorted(_REFERENCE_DIR.glob("*.md"))
     },
 }
-_AUTH_CACHE_TTL = 300
+_AUTH_CACHE_TTL = 60
 _AUTH_FAILURE_TTL = 30
 _AUTH_CACHE_LIMIT = 1000
 _AUTH_VALIDATE_CONCURRENCY = 8
 _AUTH_VALIDATE_WAIT_SECONDS = 2
-_auth_cache: dict[str, tuple[bool, float]] = {}
+
+
+class AuthResult(enum.Enum):
+    VALID = "valid"
+    UNAUTHORIZED = "unauthorized"  # backend 401: unknown, expired or revoked token
+    FORBIDDEN = "forbidden"  # backend 403: token is real but account is not PRO
+    UNAVAILABLE = "unavailable"  # validation could not complete; fail closed
+
+
+_auth_cache: dict[str, tuple[AuthResult, float]] = {}
 _auth_cache_lock = asyncio.Lock()
 _auth_validation_semaphore = asyncio.Semaphore(_AUTH_VALIDATE_CONCURRENCY)
 
@@ -129,6 +140,11 @@ _REMOTE_TOOL_DESCRIPTIONS = {
         "不要再串行调用 get_records、get_overview 和逐基金量化工具重复取数。检查 dataQuality；"
         "若 fundOfficialNavFreshness.retryAfterMs 存在，按该间隔有界重取，最多 3 次。"
     ),
+    "get_batch_fund_timeline": (
+        "批量读取最多 200 只基金当前展示日的分时估值曲线；多只基金一次调用，不逐只调用 "
+        "get_fund_timeline。displayDate 不是 D 日或 G 日，emptyCodes 表示暂无分时点；"
+        "曲线不能证明行情新鲜，当前结论仍需 get_item_estimate。"
+    ),
     "get_index_metrics": (
         "查询指数服务端量化指标，含已确认日收盘价的 MA5/MA10/MA20/MA60。"
         "必须检查 historyFreshness、historyFreshnessBasis 与排名覆盖；"
@@ -185,9 +201,31 @@ def _bearer_token(headers: list[tuple[bytes, bytes]]) -> str | None:
     return token
 
 
-async def _validate_agent_token(token: str) -> bool | None:
+def _token_fingerprint(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def evict_cached_token(token: str) -> None:
+    """Drop a cached verdict after the backend rejected the token with 401.
+
+    Called synchronously from the HTTP client on the event loop thread, so a
+    plain ``dict.pop`` cannot interleave with the async-locked writers.
+    """
+    _auth_cache.pop(_token_fingerprint(token), None)
+
+
+set_token_rejected_hook(evict_cached_token)
+
+_AUTH_STATUS_RESULTS = {
+    204: AuthResult.VALID,
+    401: AuthResult.UNAUTHORIZED,
+    403: AuthResult.FORBIDDEN,
+}
+
+
+async def _validate_agent_token(token: str) -> AuthResult:
     """Validate remotely while caching only a one-way token fingerprint."""
-    fingerprint = hashlib.sha256(token.encode()).hexdigest()
+    fingerprint = _token_fingerprint(token)
     now = time.monotonic()
     async with _auth_cache_lock:
         cached = _auth_cache.get(fingerprint)
@@ -199,7 +237,7 @@ async def _validate_agent_token(token: str) -> bool | None:
             timeout=_AUTH_VALIDATE_WAIT_SECONDS,
         )
     except TimeoutError:
-        return None
+        return AuthResult.UNAVAILABLE
     try:
         try:
             response = await get_client().get(
@@ -207,13 +245,13 @@ async def _validate_agent_token(token: str) -> bool | None:
                 headers={"Authorization": f"AgentToken {token}"},
             )
         except httpx.RequestError:
-            return None
+            return AuthResult.UNAVAILABLE
     finally:
         _auth_validation_semaphore.release()
-    if response.status_code not in {204, 401, 403}:
-        return None
-    valid = response.status_code == 204
-    ttl = _AUTH_CACHE_TTL if valid else _AUTH_FAILURE_TTL
+    result = _AUTH_STATUS_RESULTS.get(response.status_code, AuthResult.UNAVAILABLE)
+    if result is AuthResult.UNAVAILABLE:
+        return result
+    ttl = _AUTH_CACHE_TTL if result is AuthResult.VALID else _AUTH_FAILURE_TTL
     async with _auth_cache_lock:
         if len(_auth_cache) >= _AUTH_CACHE_LIMIT:
             expired = [key for key, entry in _auth_cache.items() if now >= entry[1]]
@@ -221,8 +259,15 @@ async def _validate_agent_token(token: str) -> bool | None:
                 _auth_cache.pop(key, None)
             if len(_auth_cache) >= _AUTH_CACHE_LIMIT:
                 _auth_cache.clear()
-        _auth_cache[fingerprint] = (valid, now + ttl)
-    return valid
+        _auth_cache[fingerprint] = (result, now + ttl)
+    return result
+
+
+_AUTH_REJECTIONS = {
+    AuthResult.UNAUTHORIZED: (401, b"Unauthorized", [(b"www-authenticate", b"Bearer")]),
+    AuthResult.FORBIDDEN: (403, "Forbidden: PRO membership required for Agent Token".encode(), []),
+    AuthResult.UNAVAILABLE: (503, b"Authentication unavailable", []),
+}
 
 
 class BearerAuthApp:
@@ -246,11 +291,10 @@ class BearerAuthApp:
                 })
                 await send({"type": "http.response.body", "body": b"Unauthorized"})
                 return
-            valid = await _validate_agent_token(token)
-            if valid is not True:
-                status = 401 if valid is False else 503
-                body = b"Unauthorized" if valid is False else b"Authentication unavailable"
-                await send({"type": "http.response.start", "status": status, "headers": []})
+            result = await _validate_agent_token(token)
+            if result is not AuthResult.VALID:
+                status, body, extra_headers = _AUTH_REJECTIONS[result]
+                await send({"type": "http.response.start", "status": status, "headers": extra_headers})
                 await send({"type": "http.response.body", "body": body})
                 return
             context_token = bind_request_token(token)
@@ -266,7 +310,7 @@ public_hosts = [
     host.strip()
     for host in os.environ.get(
         "HUAHUA_MCP_PUBLIC_HOSTS",
-        "huahua-mcp.preview.aliyun-zeabur.cn,mcp.huahuadaily.cn",
+        "mcp.huahuadaily.cn",
     ).split(",")
     if host.strip()
 ]

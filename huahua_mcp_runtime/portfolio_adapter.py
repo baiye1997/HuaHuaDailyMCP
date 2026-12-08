@@ -125,6 +125,21 @@ def _transaction_sort_key(indexed: tuple[int, dict]) -> tuple:
     )
 
 
+def _realized_sale_profit(
+    sell_amount: float,
+    fee: float,
+    sold_principal: float,
+    sell_shares: float,
+    holding_shares: float,
+) -> float:
+    """Mirror backend v13: only proceeds of shares actually held count as profit."""
+
+    if holding_shares <= 0:
+        return 0.0
+    held_ratio = min(1.0, holding_shares / sell_shares)
+    return (sell_amount - fee) * held_ratio - sold_principal
+
+
 def _recalculate_fund_state(transactions: list[dict]) -> dict[str, float]:
     """Mirror the App's authoritative transaction replay for MCP projections."""
 
@@ -172,7 +187,12 @@ def _recalculate_fund_state(transactions: list[dict]) -> dict[str, float]:
                     total_input_principal * min(sell_shares, holding_shares) / holding_shares,
                     2,
                 ) if holding_shares > 0 else 0.0
-                transaction_profit = _round((sell_amount - fee) - sold_principal, 2)
+                transaction_profit = _round(
+                    _realized_sale_profit(
+                        sell_amount, fee, sold_principal, sell_shares, holding_shares,
+                    ),
+                    2,
+                )
                 realized_profit = _round(realized_profit + transaction_profit, 2)
                 holding_shares = _round(holding_shares - sell_shares, 6)
                 total_input_principal = _round(total_input_principal - sold_principal, 2)

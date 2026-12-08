@@ -171,6 +171,14 @@ CLI 只负责文件、完整导出和诊断；普通持仓、基金、市场、�
 
 `get_tool_manifest()` 返回当前 profile、可用能力清单和覆盖全部活跃工具的 `toolScopes`，Agent 可在调用前区分本地工具、公开接口及精细 Agent Token 权限。
 
+### 版本 4.1.17 变更
+
+- 本地持仓重放对齐后端 v13 超卖规则：无持仓卖出不计收益，超卖只按实际持有份额比例计入卖出收入。
+- 新增 `get_batch_fund_timeline(codes, source_mode)`，一次读取去重后最多 200 只基金的今日分时，避免逐只调用耗尽每分钟配额。
+- 后端错误透传：401 区分改密码撤销 Token，403 区分 scope 不足与会员不足，429 返回 `retryAfterSeconds`，503 透出 `calendar_unavailable` 等结构化错误码（不透出内部原因）。
+- 夜盘说明补齐 `maintenance` 清算暂停阶段、`us_segment` 与债券类 QDII pending；补充今日排行 30 分钟新鲜度、动量均线、货币基金终态与 `nextTradingDay: null` 语义。
+- 托管 MCP：有效 Token 缓存降为 60 秒，工具回源 401 时立即清除；非 PRO 返回 403 而非 401；移除已下线的预览域名；容器增加 `/healthz` 健康检查与公网拨测。
+
 ### 版本 4.1.16 变更
 
 - 对齐 App 的同日 last-good 保留帧校验，保留 stale/partial 和原观察时间；普通过期帧仍不可用。
@@ -540,6 +548,7 @@ clawhub install huahua-daily
 - `get_item_detail(code)`：读取单基金基础详情与持仓信息，不触发量化计算。
 - `get_item_history(code)`：严格 freshness 模式；后端只能取得过期兜底时会报错，不向 Agent 返回旧历史。
 - `get_item_dividends(code)`
+- `get_batch_fund_timeline(codes, source_mode="source_a")`：多只基金今日分时一次读取（去重后最多 200 只）；`emptyCodes` 表示暂无分时点。
 - `get_fund_timeline(code, source_mode="source_a")`：仅用于展示当前交易展示日曲线；当前量化结论必须另取 `get_item_estimate` 并检查 freshness，不能把曲线尾点当作新鲜行情证明。
 - `get_fund_fees(code)`：确认天数、申购状态、QDII/限大额日累计限购金额等交易规则。
 - `get_batch_fund_fees(codes)`：批量获取费率/申购状态/限购规则，最多 50 只；检查 `complete` 和 `missingCodes`。

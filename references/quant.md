@@ -7,6 +7,8 @@
 - 先检查 `readyForAnalysis`、`readyForAction`、`blockingReasons` 和 `dataQuality`，再生成结论。
 - `dataQuality.fundOfficialNavFreshness.retryAfterMs` 存在且仍不完整时，按该间隔有界重取，最多 3 次；重取后必须重新检查完整度。
 - full view 只在 compact 缺少当前分析所需证据时使用。
+- 执行窗口 `nextTradingDay: null` 表示下一交易日未知（历史模式、风险数据阻断，或下一年官方交易日历尚未发布），不得按自然日或周末规则自行推算；`isTradingDay`/`pastCutoff` 为 null 时同样视为未知。
+- 货币基金量化 `current.fallbackReason=money_market_not_applicable` 是终态，不按 `retryAfterMs` 轮询。
 
 ## 历史与组合
 

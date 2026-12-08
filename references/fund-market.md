@@ -22,6 +22,10 @@
 
 - 明确区分官方净值、盘中估算和 QDII 夜盘参考。
 - 夜盘只作执行参考，不是官方净值，也不是已确认收益。
+- 夜盘共六个阶段：`overnight`、`premarket`、`regular`、`after_hours`、`maintenance`、`closed`。`maintenance` 是美股 23/5 每日清算暂停（美东 20:00-21:00），内容为最近收盘快照，不是周末或假日休市；`us_segment` 是美股原始时段分段，对外阶段以 `phase` 为准。
+- 债券/固收/货币类 QDII 没有可匹配的权益期货代理时保持 pending，不套用纳指等权益代理，pending 不等于 0% 涨跌。
+- 多只基金的今日分时曲线用 `get_batch_fund_timeline`（去重后最多 200 只）一次读取，不逐只调用 `get_fund_timeline`。
+- 今日涨跌榜只保留约 30 个交易分钟内的估算行（午休不计时）和当日官方净值行，条目可能少于活跃基金数。
 - 技术指标数据不足、freshness 不可靠或 partial 时说明限制。
 - 联接基金同日 IOPV 参考继续保留 stale/partial 与原观察时间。报价的 `estimateDecision.iopvReference` 和持仓的 `estimateAudit.iopvReference` 给出目标 ETF、来源、观察/采集时点和官方前净值日期；不把当日早先参考改称实时，不自行再拉 ETF 重算。
 - 基金量化结果存在 `retryAfterMs` 且 complete=false、stale 或 computing 时，按该间隔有界重取，最多 3 次；仍不完整则披露补数状态。

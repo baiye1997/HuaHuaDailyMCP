@@ -31,41 +31,6 @@ def _validate_uid(value, field_name: str = "UID") -> str:
     return normalized
 
 
-async def get_danmaku(code: str) -> list:
-    """
-    获取某只基金今日弹幕/社区短消息。
-
-    Args:
-        code: 6 位基金代码。
-    """
-    _require_token()
-    validated_code = _validate_fund_code(code)
-    data = await _get(f"/api/danmaku/{validated_code}")
-    return data if isinstance(data, list) else []
-
-
-async def send_danmaku(fund_code: str, text: str) -> dict:
-    """
-    发送某只基金的社区短消息。只有用户明确要求发言时才调用。
-    弹幕颜色由 App 根据基金涨跌情况自动设置，无需手动指定。
-
-    Args:
-        fund_code: 6 位基金代码。
-        text: 1-30 字。
-    """
-    _require_token()
-    validated_code = _validate_fund_code(fund_code)
-    normalized_text = str(text or "").strip()
-    if not normalized_text:
-        raise ValueError("弹幕内容不能为空")
-    if len(normalized_text) > 30:
-        raise ValueError(f"弹幕内容过长：{len(normalized_text)} 字，最多 30 字")
-    return await _post("/api/danmaku/send", {
-        "fund_code": validated_code,
-        "text": normalized_text,
-    })
-
-
 async def get_notices(since: float = 0) -> list:
     """
     获取系统公告。
