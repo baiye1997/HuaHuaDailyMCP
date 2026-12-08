@@ -1,3 +1,0 @@
-[console_scripts]
-huahua = huahua_mcp_runtime.cli:main
-huahua-daily = server:main

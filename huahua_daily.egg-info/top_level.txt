@@ -1,2 +1,0 @@
-huahua_mcp_runtime
-server
